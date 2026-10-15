@@ -148,6 +148,7 @@ class App {
     }
     static let app = AppMock()
     static let bundleIdentifier = "com.lwouis.alt-tab-macos"
+    static let isOfficialBuild = true
 }
 
 class TilesPanel {

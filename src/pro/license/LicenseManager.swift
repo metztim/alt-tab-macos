@@ -223,6 +223,9 @@ class LicenseManager {
         #if DEBUG
         if hasMockedLicense { return state }
         #endif
+        // A personal fork built from the GPL source (another bundle identifier, see `App.isOfficialBuild`)
+        // has every Pro feature; the license gates the official signed builds.
+        guard App.isOfficialBuild else { return .pro }
         if keychain.value(account: Self.keychainKeyAccount) != nil {
             let lastValidationResult = defaults.bool(forKey: "lastValidationResult")
             guard lastValidationResult else { return .trialExpired }
