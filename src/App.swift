@@ -10,6 +10,9 @@ class App: AppCenterApplication {
     private static let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
         reason: "Prevent App Nap to preserve responsiveness")
     static let bundleIdentifier = Bundle.main.bundleIdentifier!
+    /// A build under another bundle identifier is a personal fork: it never starts Sparkle, since an official
+    /// update would install over it and drop the fork's changes.
+    static let isOfficialBuild = bundleIdentifier == "com.lwouis.alt-tab-macos"
     static let bundleURL = Bundle.main.bundleURL
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
@@ -565,13 +568,15 @@ class App: AppCenterApplication {
             startingUpdater: false,
             updaterDelegate: App.sparkleDelegate!,
             userDriverDelegate: nil)
-        #if DEBUG
-        if !Preferences.qaPristine && !QaLifecycle.enabled {
+        if App.isOfficialBuild {
+            #if DEBUG
+            if !Preferences.qaPristine && !QaLifecycle.enabled {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { App.updaterController?.startUpdater() }
+            }
+            #else
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { App.updaterController?.startUpdater() }
+            #endif
         }
-        #else
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { App.updaterController?.startUpdater() }
-        #endif
         PreferencesEvents.initialize()
         BenchmarkRunner.startIfNeeded()
         endFirstLaunchWithPopoverOrSettings()
