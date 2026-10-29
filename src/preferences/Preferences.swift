@@ -19,7 +19,7 @@ class Preferences {
             "showSearchHint": "true",
             "arrowKeysEnabled": "true",
             "vimKeysEnabled": "false",
-            "mouseHoverEnabled": "false",
+            "mouseHoverEnabled": "true", // personal fork: hovering a tile selects it, so releasing the shortcut focuses it
             "cursorFollowFocus": CursorFollowFocus.never.indexAsString,
             "hideColoredCircles": "false",
             "windowDisplayDelay": "100",
