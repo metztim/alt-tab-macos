@@ -6,12 +6,14 @@ import ScreenCaptureKit.SCShareableContent
 // There is no public API to observe permission changes. tccd posts the Darwin notification `com.apple.tcc.access.changed` right
 // after each write to its database, for any app and service, in both directions (measured on macOS 27: ~30ms after the toggle;
 // zero spontaneous posts while idle). `sandboxd` subscribes to it in its launchd plist, in copies from 2020 already. We re-read both
-// permissions on each post, coalesced while a check waits to start. A timed-out read gets three bounded retries; resolved checks do no background work.
+// permissions on each post, coalesced while a check waits to start. A timed-out read gets three bounded retries, and an
+// Accessibility denial is re-read until `PermissionDenialConfirmation` confirms it; resolved checks do no background work.
 // We don't listen to the distributed `com.apple.accessibility.api`: System Settings posts it before tccd writes, see `AccessibilityPermission`.
 class SystemPermissions {
     static var preStartupPermissionsPassed = false
     private static var notifyToken = NOTIFY_TOKEN_INVALID
     private static var permissionRetry = PermissionCheckRetry()
+    private static var accessibilityDenial = PermissionDenialConfirmation()
     private static let pendingCheckLock = NSLock()
     private static var checkIsPending = false
 
@@ -51,11 +53,13 @@ class SystemPermissions {
         AccessibilityPermission.update()
         let recording = ScreenRecordingPermission.update()
         retryUnknownPermissionCheck(recording == nil)
-        Logger.debug { "accessibility:\(AccessibilityPermission.status) screenRecording:\(ScreenRecordingPermission.status)" }
+        let denial = accessibilityDenial.read(denied: AccessibilityPermission.status == .notGranted, at: ProcessInfo.processInfo.systemUptime)
+        recheckUnconfirmedDenial(denial)
+        Logger.debug { "accessibility:\(AccessibilityPermission.status) (\(denial)) screenRecording:\(ScreenRecordingPermission.status)" }
         if !preStartupPermissionsPassed {
-            checkPermissionsPreStartup()
+            checkPermissionsPreStartup(denial)
         } else {
-            checkPermissionsPostStartup()
+            checkPermissionsPostStartup(denial)
         }
         DispatchQueue.main.async {
             Menubar.refreshPermissionCallout()
@@ -76,7 +80,20 @@ class SystemPermissions {
         }
     }
 
-    private static func checkPermissionsPreStartup() {
+    private static func recheckUnconfirmedDenial(_ denial: PermissionDenialConfirmation.Verdict) {
+        guard case let .unconfirmed(delay) = denial else { return }
+        Logger.warning { "Accessibility reads as denied; re-reading in \(delay)s before acting on it" }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { checkPermissionsSoon() }
+    }
+
+    /// An unconfirmed denial of an existing entry holds the window back: tccd may be about to answer "granted" again.
+    /// No entry means AltTab was never granted, so there is nothing to wait for.
+    private static func shouldHoldPermissionsWindow(_ denial: PermissionDenialConfirmation.Verdict) -> Bool {
+        guard case .unconfirmed = denial else { return false }
+        return hasNoEntry("kTCCServiceAccessibility") == false
+    }
+
+    private static func checkPermissionsPreStartup(_ denial: PermissionDenialConfirmation.Verdict) {
         if PermissionFlow.isComplete(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) {
             DispatchQueue.main.async {
                 guard !preStartupPermissionsPassed else { return }
@@ -88,18 +105,17 @@ class SystemPermissions {
                 PermissionsWindow.shared?.close()
                 App.continueAppLaunchAfterPermissionsAreGranted()
             }
-        } else {
+        } else if !shouldHoldPermissionsWindow(denial) {
             DispatchQueue.main.async {
                 App.showPermissionsWindow()
             }
         }
     }
 
-    private static func checkPermissionsPostStartup() {
-        if AccessibilityPermission.status == .notGranted {
-            Logger.error { "Accessibility permission revoked while AltTab was running; restarting" }
-            DispatchQueue.main.async { App.restart() }
-        }
+    private static func checkPermissionsPostStartup(_ denial: PermissionDenialConfirmation.Verdict) {
+        guard denial == .confirmed else { return }
+        Logger.error { "Accessibility permission revoked while AltTab was running; restarting" }
+        DispatchQueue.main.async { App.restart() }
     }
 
     /// macOS shows a permission's prompt only while the app has no entry in that list. Once it has one, switched on or
@@ -157,6 +173,8 @@ class AccessibilityPermission {
     // value, which then sticks until the next post (measured on macOS 27, in both directions). The private
     // `TCCAccessCheckAuditToken` asks tccd each time (~10ms) and is already correct when `com.apple.tcc.access.changed`
     // arrives. It's exported since at least macOS 10.11; we fall back to `AXIsProcessTrusted` if it's ever gone.
+    // A process launched while tccd answers "denied" keeps `AXIsProcessTrusted` false for its whole life when the
+    // grant never changes afterwards, so nothing that decides on the grant may read it directly.
     private static func detect() -> PermissionStatus {
         #if DEBUG
         if QaLifecycle.enabled { return QaLifecycle.permission(0) ? .granted : .notGranted }
@@ -166,6 +184,9 @@ class AccessibilityPermission {
         }
         return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeRetainedValue(): false] as CFDictionary) ? .granted : .notGranted
     }
+
+    /// A fresh answer from tccd, without touching `status`. Safe off the permissions queue.
+    static func isGrantedNow() -> Bool { detect() == .granted }
 
     /// The macOS prompt, whose "Open System Settings" button adds AltTab to the Accessibility list
     /// (switched off) and opens the pane on it.

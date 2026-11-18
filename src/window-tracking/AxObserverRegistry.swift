@@ -220,7 +220,7 @@ class AxObserverRegistry {
     /// healthy, so a wake costs one pass over the table and a subscription attempt only where one is owed.
     func recoverAll(_ trigger: AxRecoveryTrigger) {
         onAxThread {
-            if self.health.hasGlobalPermissionFailure, AXIsProcessTrusted() {
+            if self.health.hasGlobalPermissionFailure, AccessibilityPermission.isGrantedNow() {
                 self.restoreGlobalPermission()
                 return
             }
@@ -678,8 +678,11 @@ class AxObserverRegistry {
     /// Accessibility granted still answer `kAXErrorAPIDisabled` (-25211) for their own reasons. Passing
     /// that straight through set the provider's global-permission flag and every later subscription for
     /// EVERY app was refused before it was attempted — 138 successful subscriptions, then silence. So the
-    /// escalation is gated on `AXIsProcessTrusted`, and an individual app's refusal is a per-pid
-    /// temporary failure like any other.
+    /// escalation is gated on our own grant, and an individual app's refusal is a per-pid temporary failure
+    /// like any other. The grant is read from tccd (`AccessibilityPermission.isGrantedNow`), never from
+    /// `AXIsProcessTrusted`: its cache can stay false for the life of the process, which left every
+    /// subscription refused and the recovery tick unable to lift the failure (measured: 37 of 46 processes
+    /// still in global failure 2.5 hours after tccd answered "granted").
     private static func error(from result: AXError) -> AxObserverError {
         switch result {
         case .notificationUnsupported: return .notificationUnsupported
@@ -687,7 +690,7 @@ class AxObserverRegistry {
         case .cannotComplete: return .cannotComplete
         case .invalidUIElement: return .invalidUIElement
         case .invalidUIElementObserver: return .invalidObserver
-        case .apiDisabled: return AXIsProcessTrusted() ? .cannotComplete : .apiDisabled
+        case .apiDisabled: return AccessibilityPermission.isGrantedNow() ? .cannotComplete : .apiDisabled
         case .illegalArgument: return .invalidArgument
         default: return .genericFailure
         }

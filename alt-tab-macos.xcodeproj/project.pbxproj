@@ -469,6 +469,9 @@
 		AA2026092800000000000002 /* PermissionCheckRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000001 /* PermissionCheckRetry.swift */; };
 		AA2026092800000000000003 /* PermissionCheckRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000001 /* PermissionCheckRetry.swift */; };
 		AA2026092800000000000005 /* PermissionCheckRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000004 /* PermissionCheckRetryTests.swift */; };
+		AA2026111800000000000002 /* PermissionDenialConfirmation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026111800000000000001 /* PermissionDenialConfirmation.swift */; };
+		AA2026111800000000000003 /* PermissionDenialConfirmation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026111800000000000001 /* PermissionDenialConfirmation.swift */; };
+		AA2026111800000000000005 /* PermissionDenialConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026111800000000000004 /* PermissionDenialConfirmationTests.swift */; };
 		AA2026092800000000000012 /* AnchoredPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000011 /* AnchoredPopover.swift */; };
 		AA2026092800000000000013 /* AnchoredPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000011 /* AnchoredPopover.swift */; };
 		AA2026092800000000000015 /* AnchoredPopoverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2026092800000000000014 /* AnchoredPopoverTests.swift */; };
@@ -943,6 +946,8 @@
 		61F9B05662295B0481CC17A8 /* SearchDiscoveryShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchDiscoveryShortcut.swift; sourceTree = "<group>"; };
 		AA2026092800000000000001 /* PermissionCheckRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionCheckRetry.swift; sourceTree = "<group>"; };
 		AA2026092800000000000004 /* PermissionCheckRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionCheckRetryTests.swift; sourceTree = "<group>"; };
+		AA2026111800000000000001 /* PermissionDenialConfirmation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionDenialConfirmation.swift; sourceTree = "<group>"; };
+		AA2026111800000000000004 /* PermissionDenialConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionDenialConfirmationTests.swift; sourceTree = "<group>"; };
 		AA2026092800000000000011 /* AnchoredPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnchoredPopover.swift; sourceTree = "<group>"; };
 		AA2026092800000000000014 /* AnchoredPopoverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnchoredPopoverTests.swift; sourceTree = "<group>"; };
 		AD0500000000000000000003 /* menubar-3.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = "menubar-3.pdf"; sourceTree = "<group>"; };
@@ -1388,6 +1393,8 @@
 				D04BA7C6F2519091717F4B4E /* SystemPermissions.swift */,
 				AA2026092800000000000001 /* PermissionCheckRetry.swift */,
 				AA2026092800000000000004 /* PermissionCheckRetryTests.swift */,
+				AA2026111800000000000001 /* PermissionDenialConfirmation.swift */,
+				AA2026111800000000000004 /* PermissionDenialConfirmationTests.swift */,
 				5F117E40000000000000F201 /* PermissionCalloutResolver.swift */,
 				5F117E40000000000000F211 /* PermissionCalloutResolverTests.swift */,
 				5FA001000000000000000019 /* LoginItem.swift */,
@@ -2292,6 +2299,8 @@
 				AA2026092800000000000013 /* AnchoredPopover.swift in Sources */,
 				AA2026092800000000000015 /* AnchoredPopoverTests.swift in Sources */,
 				AA2026092800000000000005 /* PermissionCheckRetryTests.swift in Sources */,
+				AA2026111800000000000003 /* PermissionDenialConfirmation.swift in Sources */,
+				AA2026111800000000000005 /* PermissionDenialConfirmationTests.swift in Sources */,
 				5E2A571E000000000000A003 /* WindowState.swift in Sources */,
 				5E2A571E000000000000A203 /* ApplicationState.swift in Sources */,
 				5EAA25AA000000000000A003 /* TrackedWindowState.swift in Sources */,
@@ -2399,6 +2408,7 @@
 				D04BAC011A71E0418154F8CD /* Preferences.swift in Sources */,
 				D04BADCDA9F9A6C3D6499877 /* SystemPermissions.swift in Sources */,
 				AA2026092800000000000002 /* PermissionCheckRetry.swift in Sources */,
+				AA2026111800000000000002 /* PermissionDenialConfirmation.swift in Sources */,
 				AA2026092800000000000012 /* AnchoredPopover.swift in Sources */,
 				5F117E40000000000000F202 /* PermissionCalloutResolver.swift in Sources */,
 				D04BABEECBC6D922298BC93A /* Spaces.swift in Sources */,
