@@ -67,6 +67,8 @@ class App: AppCenterApplication {
         // we use -n to open a new instance, to avoid calling applicationShouldHandleReopen
         // we use Bundle.main.bundlePath in case of multiple AltTab versions on the machine
         printStackTrace()
+        // A successor can register its command port before this process finishes terminating.
+        CliEvents.stop()
         var arguments = ["-n", Bundle.main.bundlePath]
         #if DEBUG
         if QaLifecycle.enabled { arguments += ["--args"] + QaLifecycle.restartArguments }
@@ -86,6 +88,7 @@ class App: AppCenterApplication {
         MainThreadStall.step()
         Logger.debug { "active:\(SwitcherSession.isActive)" }
         guard SwitcherSession.current != nil else { return false } // already hidden
+        DismissalInput.begin()
         SwitcherSession.current = nil
         // The badge read only runs while a session is open, so once this one closes its quiet period has no
         // next call left to throttle: all it can still do is delay the FIRST read of the next session by up
@@ -103,23 +106,28 @@ class App: AppCenterApplication {
         return true
     }
 
-    /// The rest of the dismissal, none of it visible. Kept behind the focus request because
-    /// `TilesView.endSearchSession` can stall on the OS text-input services (#5981).
-    private static func endHideUi() {
+    /// Reset session state now; AppKit cleanup waits until the panel has given the keyboard back.
+    private static func endHideUi(didSwitchWindow: Bool = false) {
+        MainThreadStall.step()
+        UsageStats.resetSession()
+        ContextMenuEvents.toggle(false)
+        TrackpadEvents.reset()
+        ProTransitionManager.shared.onSwitcherDismissed(didSwitchWindow: didSwitchWindow)
+        OnboardingPopover.switcherWasDismissed()
+        TilesPanel.shared.whenOrderedOut(finishHideUi)
+    }
+
+    private static func finishHideUi() {
         MainThreadStall.step()
         // Two event-server round trips (`tapIsEnabled`, then `tapEnable`), measured at up to 8ms on
-        // macOS 26.6.2. Behind the focus request rather than in front of it: the tap's callback already
-        // passes Esc through once `SwitcherSession.isActive` is false, so nothing absorbs a key in the gap.
+        // macOS 26.6.2. Behind the focus request rather than in front of it: the tap's callback passes Esc
+        // through once `SwitcherSession.isActive` is false. The local monitor discards keys still sent here.
         KeyboardEvents.updateEscapeAbsorptionTap() // session closed: stop tapping keyDown (#5766)
-        UsageStats.resetSession()
         TilesView.endSearchSession()
-        ContextMenuEvents.toggle(false)
         CursorEvents.toggle(false)
-        TrackpadEvents.reset()
         Tooltips.hideAll()
         MainMenu.toggle(true)
-        ProTransitionManager.shared.onSwitcherDismissed()
-        OnboardingPopover.switcherWasDismissed()
+        ProTransitionManager.shared.refreshAfterSwitcherDismissal()
     }
 
     /// we don't want another window to become key when the TilesPanel is hidden
@@ -169,13 +177,13 @@ class App: AppCenterApplication {
         showSecondaryWindow(FeedbackWindow.shared!)
     }
 
-    @objc static func showDebugWindow() {
-        initializeDebugWindowIfNeeded()
-        showSecondaryWindow(DebugWindow.shared!)
+    @objc static func showDebugLogsWindow() {
+        initializeDebugLogsWindowIfNeeded()
+        showSecondaryWindow(DebugLogsWindow.shared!)
     }
 
     @objc static func showSettingsWindow() {
-        guard Menubar.statusItem != nil else {
+        guard Menubar.isInitialized else {
             pendingShowSettingsWindow = true
             return
         }
@@ -194,6 +202,9 @@ class App: AppCenterApplication {
     }
 
     static func showSecondaryWindow(_ window: NSWindow) {
+        DismissalInput.cancel()
+        ProPromptHost.windowPresentation.cancel()
+        ProPromptPopover.cancelPendingPresentations()
         NSScreen.updatePreferred()
         App.shared.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -221,8 +232,8 @@ class App: AppCenterApplication {
         if FeedbackWindow.shared == nil { _ = FeedbackWindow() }
     }
 
-    private static func initializeDebugWindowIfNeeded() {
-        if DebugWindow.shared == nil { _ = DebugWindow() }
+    private static func initializeDebugLogsWindowIfNeeded() {
+        if DebugLogsWindow.shared == nil { _ = DebugLogsWindow() }
     }
 
     private static func initializePermissionsWindowIfNeeded() {
@@ -242,17 +253,11 @@ class App: AppCenterApplication {
         let isNewUsersFirstLaunch = !Preferences.settingsWindowShownOnFirstLaunch && ProTransitionState.isFreshInstall
         let announcesTrial = willShowDay1WelcomeOnAppLaunch()
         guard isNewUsersFirstLaunch,
-              OnboardingPopover.show(trialDaysToAnnounce: announcesTrial ? trialDaysRemaining() : nil) else {
+              OnboardingPopover.show(announcesTrial: announcesTrial) else {
             showSettingsWindowOnFirstLaunchIfNeeded()
             return
         }
         ProTransitionManager.shared.state.onboardingInProgress = true
-    }
-
-    private static func trialDaysRemaining() -> Int? {
-        LicenseManager.shared.refreshState()
-        guard case .trial(let daysRemaining) = LicenseManager.shared.state else { return nil }
-        return daysRemaining
     }
 
     @discardableResult
@@ -272,15 +277,15 @@ class App: AppCenterApplication {
     /// "now" for the Welcome prompt. Kept narrow on purpose: the other Day-X prompts are gated by
     /// trial age and don't fire on the very first launch.
     private static func willShowDay1WelcomeOnAppLaunch() -> Bool {
-        if case .pro = LicenseManager.shared.state { return false }
+        guard case .trial = LicenseManager.shared.state else { return false }
         return !ProTransitionManager.shared.hasSeenWelcome
     }
 
     private static func deferFirstLaunchSettingsUntilDay1WelcomeCloses() {
         NotificationCenter.default.removeObserver(&firstLaunchSettingsObserver)
         firstLaunchSettingsObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification, object: nil, queue: .main) { notification in
-            guard notification.object is Day1WelcomeLetterWindow else { return }
+            forName: NSPopover.didCloseNotification, object: nil, queue: .main) { notification in
+            guard Day1WelcomeLetterPopover.owns(notification.object) else { return }
             NotificationCenter.default.removeObserver(&firstLaunchSettingsObserver)
             DispatchQueue.main.async { showAndCenterSettingsWindowOnFirstLaunch() }
         }
@@ -341,7 +346,7 @@ class App: AppCenterApplication {
             Preferences.cursorFollowFocus == .differentScreen && (Spaces.screenSpacesMap.first { $0.value.contains { space in window.spaceIds.contains(space) } })?.key != NSScreen.active()?.cachedUuid()) {
             moveCursorToSelectedWindow(window)
         }
-        endHideUi()
+        endHideUi(didSwitchWindow: window != nil)
     }
 
     static func moveCursorToSelectedWindow(_ window: Window) {
@@ -386,7 +391,9 @@ class App: AppCenterApplication {
     }
 
     static func showUiOrCycleSelection(_ shortcutIndex: Int, _ forceDoNothingOnRelease_: Bool) {
+        guard !StartupRecovery.isRecovering else { return }
         MainThreadStall.step()
+        if !SwitcherSession.isActive { DismissalInput.cancel() }
         OnboardingPopover.switcherWasSummoned()
         let session = SwitcherSession.current ?? {
             let new = SwitcherSession()
@@ -424,12 +431,10 @@ class App: AppCenterApplication {
             }
             if !Windows.updatesBeforeShowing() { hideUi(); return }
             Windows.setInitialSelectedAndHoveredWindowIndex()
-            // The very first summon of a launch can beat the launch inventory: AltTab has been alive for a
-            // few hundred milliseconds, nothing has been discovered yet, and the panel opens EMPTY and fills
-            // itself under the user's eyes a beat later. Nobody is served by that frame. Ask for the scan
-            // now and let the panel wait for it — capped, because a desktop that genuinely has no window
-            // still has to be told so, and measured against the ~280ms an inventory takes to land.
-            let awaitingLaunchInventory = isLaunchSummon && Windows.list.isEmpty
+            // Discovery lands one window at a time: a nonempty list can still omit the front app. C-01
+            // caught TextEdit arriving 13ms before Finder and bypassing the empty-list grace. Wait for a
+            // pending inventory too, capped so an unavailable app cannot hold the first summon forever.
+            let awaitingLaunchInventory = isLaunchSummon && (Windows.list.isEmpty || WindowSurfaceInventory.isDiscoveryPending)
             if awaitingLaunchInventory { Applications.manuallyRefreshAllWindows() }
             let displayDelay = awaitingLaunchInventory
                 ? DispatchTimeInterval.milliseconds(max(Preferences.windowDisplayDelayInMs, launchInventoryGraceInMs))
@@ -476,6 +481,14 @@ class App: AppCenterApplication {
         KeyRepeatTimer.startRepeatingKeyNextWindow()
         let prioritizedIds = TilesView.windowIdsInViewport()
         WindowThumbnails.refreshAsync(Windows.list, .refreshOnlyThumbnailsAfterShowUi, prioritizedIds: prioritizedIds)
+        #if DEBUG
+        let shownSession = SwitcherSession.current
+        // CoreAnimation cannot commit the first frame until this main-runloop turn ends.
+        DispatchQueue.main.async { [weak shownSession] in
+            guard let shownSession, SwitcherSession.current === shownSession else { return }
+            Logger.debug { "show[firstFrameReady]" }
+        }
+        #endif
     }
 
     static func checkIfShortcutsShouldBeDisabled(_ activeWindow: Window?, _ activeApp: Application?) {
@@ -510,7 +523,7 @@ class App: AppCenterApplication {
     /// sources, so both threads get every event), and the gesture state in `TrackpadEvents` is unlocked on
     /// the grounds that one thread reaches it. Two of them segfault in `GestureTracker.prune`.
     static func continueAppLaunchAfterPermissionsAreGranted() {
-        guard !didContinueAppLaunch else {
+        guard !didContinueAppLaunch, !StartupRecovery.isRecovering else {
             Logger.warning { "launch continuation asked for twice; ignoring" }
             return
         }
@@ -549,6 +562,7 @@ class App: AppCenterApplication {
             Applications.manuallyRefreshAllWindows()
         }
         KeyboardEvents.addEventHandlers()
+        guard !StartupRecovery.isRecovering else { return }
         // Evaluate the "ignore shortcuts" exception for whatever app is already frontmost at launch (#5842):
         // no didActivateApplication fires for it, so without this an app blacklisted with ignore=.always keeps
         // AltTab's shortcut registered after an auto-update relaunch until the user switches away and back.
@@ -556,7 +570,9 @@ class App: AppCenterApplication {
             checkIfShortcutsShouldBeDisabled(frontmostApp.focusedWindow, frontmostApp)
         }
         CursorEvents.observe()
+        guard !StartupRecovery.isRecovering else { return }
         TrackpadEvents.observe()
+        guard !StartupRecovery.isRecovering else { return }
         // With the other taps, not with `WindowServerEvents`: it needs Accessibility (`tapCreate` returns nil
         // without it) and the input-devices runloop, neither of which exists before this point.
         WindowAttentionEvents.observe()
@@ -578,7 +594,11 @@ class App: AppCenterApplication {
             #endif
         }
         PreferencesEvents.initialize()
+        #if DEBUG
         BenchmarkRunner.startIfNeeded()
+        #endif
+        LicenseManager.shared.onAppBecameUsable(accessibility: AccessibilityPermission.status,
+                                               screenRecording: ScreenRecordingPermission.status)
         endFirstLaunchWithPopoverOrSettings()
         if pendingShowSettingsWindow {
             pendingShowSettingsWindow = false
@@ -594,11 +614,14 @@ class App: AppCenterApplication {
         #endif
         SearchDiscoveryHint.shared.initialize()
         UsageStats.prune()
-        ProTransitionManager.shared.onAction = { ProPromptHost.shared.dispatch($0) }
-        ProTransitionManager.shared.onAppLaunchComplete()
+        // Created now rather than on the first prompt: its observers cancel prompts queued before that.
+        let promptHost = ProPromptHost.shared
+        ProTransitionManager.shared.onAction = { promptHost.dispatch($0) }
+        ProTransitionManager.shared.onAppLaunchComplete(didUpdate: PreferencesMigrations.didUpdate)
         #if DEBUG
         if QaLifecycle.enabled { QaLifecycle.finishedLaunching = true; QaLifecycle.launchCount += 1 }
         #endif
+        StartupRecovery.becameReady()
         Logger.info { "Finished launching AltTab" }
     }
 }
@@ -609,6 +632,9 @@ extension App: NSApplicationDelegate {
         App.shared.disableRelaunchOnLogin()
         Logger.initialize()
         MainThreadStall.observe()
+        #if DEBUG
+        MainThreadWatchdog.start()
+        #endif
         Logger.info { "Launching AltTab \(App.version)" }
         // Create the background queues first, before anything that can pump the main run loop re-entrantly
         // (the "move to /Applications" modal below, the WindowServer tap's discovery). Window.init reads
@@ -648,6 +674,9 @@ extension App: NSApplicationDelegate {
         WindowServerEvents.observe()
         AXUIElement.setGlobalTimeout()
         PreferencesPersistenceCheck.runInBackground()
+        LicenseManager.shared.onActivationSucceeded = {
+            DispatchQueue.main.async { ProActivationPopover.show() }
+        }
         LicenseManager.shared.onBeforeProUnlock = {
             if !LicenseManager.shared.isMocked { ProTransitionManager.shared.onProUnlocked() }
         }

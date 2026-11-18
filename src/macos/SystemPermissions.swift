@@ -94,28 +94,25 @@ class SystemPermissions {
     }
 
     private static func checkPermissionsPreStartup(_ denial: PermissionDenialConfirmation.Verdict) {
-        if PermissionFlow.isComplete(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) {
-            DispatchQueue.main.async {
-                guard !preStartupPermissionsPassed else { return }
-                guard PermissionFlow.isComplete(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) else {
-                    checkPermissionsSoon()
-                    return
-                }
+        let holdWindow = shouldHoldPermissionsWindow(denial)
+        PermissionStartup(
+            isComplete: { PermissionFlow.isComplete(accessibility: AccessibilityPermission.status, screenRecording: ScreenRecordingPermission.status) },
+            hasStarted: { preStartupPermissionsPassed },
+            enqueue: { DispatchQueue.main.async(execute: $0) },
+            start: {
                 preStartupPermissionsPassed = true
                 PermissionsWindow.shared?.close()
                 App.continueAppLaunchAfterPermissionsAreGranted()
-            }
-        } else if !shouldHoldPermissionsWindow(denial) {
-            DispatchQueue.main.async {
-                App.showPermissionsWindow()
-            }
-        }
+            },
+            showWindow: { if !holdWindow { App.showPermissionsWindow() } },
+            checkAgain: { checkPermissionsSoon() }
+        ).check()
     }
 
     private static func checkPermissionsPostStartup(_ denial: PermissionDenialConfirmation.Verdict) {
         guard denial == .confirmed else { return }
-        Logger.error { "Accessibility permission revoked while AltTab was running; restarting" }
-        DispatchQueue.main.async { App.restart() }
+        Logger.error { "Accessibility permission revoked while AltTab was running" }
+        DispatchQueue.main.async { StartupRecovery.failed("accessibility revoked") }
     }
 
     /// macOS shows a permission's prompt only while the app has no entry in that list. Once it has one, switched on or

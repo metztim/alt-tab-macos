@@ -71,7 +71,8 @@ class PreferencesEvents {
             return
         }
         if LicenseManager.shared.isProLocked && ProFeature.isStoredValuePro(preferenceKey: key) {
-            UpgradeTab.navigateToUpgradeTab()
+            let feature: ProJourneyFeature = key.hasPrefix("appearanceStyle") ? .styles : key.hasPrefix("appearanceSize") ? .autoSize : .search
+            UpgradeTab.navigateToUpgradeTab(for: feature)
         }
         SearchDiscoveryHint.shared.cancel()
         ControlsTab.preferenceChanged(key)
@@ -87,7 +88,7 @@ class PreferencesEvents {
     }
 
     private static func applyMenubarPreferencesIfReady() {
-        guard Menubar.statusItem != nil else { return }
+        guard Menubar.isInitialized else { return }
         Menubar.menubarIconCallback(nil)
     }
 

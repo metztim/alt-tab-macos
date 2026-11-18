@@ -182,13 +182,18 @@ extension NSImage {
     /// `rotated180` flips the glyph 180° around the image centre — used e.g. for the override
     /// indicator where the upright `arrow.triangle.branch` glyph reads better pointing
     /// downward ("this value branches to other shortcuts").
-    static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, rotated180: Bool = false) -> NSImage {
+    ///
+    /// `margin` adds transparent room on every side, keeping the glyph centred. Anti-aliasing paints
+    /// up to one device pixel past the ink bounds, so with no margin the glyph's bottom and left
+    /// edges are shaved flat (measured on the 13pt moon phases: the bottom and left pixel rows are
+    /// fully opaque, the top one is not).
+    static func fromSymbol(_ symbol: Symbols, pointSize: CGFloat, rotated180: Bool = false, margin: CGFloat = 0) -> NSImage {
         let font = NSFont(name: "SF Pro Text", size: pointSize)!
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
         let attrStr = NSAttributedString(string: symbol.rawValue, attributes: attrs)
         let line = CTLineCreateWithAttributedString(attrStr)
         let inkBounds = CTLineGetImageBounds(line, nil)
-        let imageSize = NSSize(width: ceil(inkBounds.width), height: ceil(inkBounds.height))
+        let imageSize = NSSize(width: ceil(inkBounds.width + 2 * margin), height: ceil(inkBounds.height + 2 * margin))
         let image = NSImage(size: imageSize)
         image.lockFocus()
         if let ctx = NSGraphicsContext.current?.cgContext {
@@ -197,7 +202,8 @@ extension NSImage {
                 ctx.rotate(by: .pi)
                 ctx.translateBy(x: -imageSize.width / 2, y: -imageSize.height / 2)
             }
-            ctx.translateBy(x: -inkBounds.origin.x, y: -inkBounds.origin.y)
+            ctx.translateBy(x: (imageSize.width - inkBounds.width) / 2 - inkBounds.origin.x,
+                y: (imageSize.height - inkBounds.height) / 2 - inkBounds.origin.y)
             CTLineDraw(line, ctx)
         }
         image.unlockFocus()
@@ -390,14 +396,21 @@ extension CGEvent {
         return nsEvent
     }
 
-    /// Create an event tap and put it on `runLoop`. `tapCreate` returns nil when the Accessibility
-    /// permission isn't granted, and every input tap we install is load-bearing, so that case restarts
-    /// the app rather than running on with a dead tap.
-    static func createTapOrRestart(tap: CGEventTapLocation, options: CGEventTapOptions, eventsOfInterest: CGEventMask,
+    static func createInputTap(control: String, tap: CGEventTapLocation, options: CGEventTapOptions,
+                               eventsOfInterest: CGEventMask, callback: @escaping CGEventTapCallBack) -> CFMachPort? {
+        #if DEBUG
+        guard !StartupRecovery.shouldFail(control) else { return nil }
+        #endif
+        return CGEvent.tapCreate(tap: tap, place: .headInsertEventTap, options: options,
+            eventsOfInterest: eventsOfInterest, callback: callback, userInfo: nil)
+    }
+
+    /// Mandatory input failures suspend startup and share the persisted recovery budget.
+    static func createRequiredTap(control: String, tap: CGEventTapLocation, options: CGEventTapOptions, eventsOfInterest: CGEventMask,
                                    callback: @escaping CGEventTapCallBack, runLoop: CFRunLoop?) -> CFMachPort? {
-        guard let port = CGEvent.tapCreate(tap: tap, place: .headInsertEventTap, options: options,
-            eventsOfInterest: eventsOfInterest, callback: callback, userInfo: nil) else {
-            App.restart()
+        guard let port = createInputTap(control: control, tap: tap, options: options,
+            eventsOfInterest: eventsOfInterest, callback: callback) else {
+            StartupRecovery.failed(control)
             return nil
         }
         CFRunLoopAddSource(runLoop, CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
@@ -407,7 +420,7 @@ extension CGEvent {
     /// macOS disables taps on sleep and on a callback timeout (#5723). Put one back in the stream if we
     /// still want it on. Returns whether it re-enabled, so each caller logs its own wording.
     static func reEnableTapIfNeeded(_ port: CFMachPort?, wanted: Bool) -> Bool {
-        guard let port, wanted, !CGEvent.tapIsEnabled(tap: port) else { return false }
+        guard let port, wanted, CFMachPortIsValid(port), !CGEvent.tapIsEnabled(tap: port) else { return false }
         CGEvent.tapEnable(tap: port, enable: true)
         return true
     }

@@ -39,6 +39,7 @@ class Windows {
         let focusedAt: TimeInterval
         let creationOrder: Int
         let thumbnail: CALayerContents?
+        let capturedArea: CGRect?
         let groupMembers: [CGWindowID]
         let groupRepresentative: CGWindowID?
         let wasFocusedWindow: Bool
@@ -829,7 +830,7 @@ class Windows {
         let representative = TabGroups.groupId(of: wid).flatMap { TabGroups.representativeByGroup[$0] }
         surfaceRetirements.append(SurfaceRetirement(oldWid: wid, pid: window.application.pid,
             element: element, expiresAt: now + 2, focusedAt: window.focusedAt,
-            creationOrder: window.creationOrder, thumbnail: window.thumbnail, groupMembers: members,
+            creationOrder: window.creationOrder, thumbnail: window.thumbnail, capturedArea: window.capturedArea, groupMembers: members,
             groupRepresentative: representative,
             wasFocusedWindow: window.application.focusedWindow === window))
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -852,6 +853,7 @@ class Windows {
         window.focusedAt = retirement.focusedAt
         window.creationOrder = retirement.creationOrder
         window.thumbnail = retirement.thumbnail
+        window.capturedArea = retirement.capturedArea
         let newerFocusExists = list.contains { $0 !== window && $0.focusedAt > retirement.focusedAt }
         let restoreFocus = retirement.wasFocusedWindow && !newerFocusExists
             && window.application.focusedWindow == nil
@@ -872,6 +874,7 @@ class Windows {
     }
 
     static func removeWindows(_ windows: [Window], _ addWindowlessWindowIfNeeded: Bool) {
+        let removed = windows.map { $0.tracked }
         // Release any pooled TileView pinned to a window we're removing so its thumbnail
         // IOSurface can deallocate now. Otherwise the layer.contents reference keeps the
         // IOSurface alive until the next switcher show — which may be much later, and
@@ -944,7 +947,7 @@ class Windows {
             }
         }
         if addWindowlessWindowIfNeeded {
-            windows.forEach { $0.application.addWindowlessWindowIfNeeded() }
+            windows.forEach { $0.application.addWindowlessWindowIfNeeded(replacing: removed) }
         }
         App.refreshOpenUiAfterExternalEvent([], windowRemoved: true)
     }
