@@ -25,6 +25,7 @@ enum WindowFilterResolver {
                            onlyNonVisibleSpaces: Bool = false,   // spacesToShow == .nonVisible
                            onlyPreferredScreen: Bool = false,    // screensToShow == .showingAltTab
                            separateTabs: Bool = false,           // groupTabs == .separateWindows
+                           isPinned: Bool = false,               // PinnedAppResolver.isPinned
                            frontmostPid: pid_t? = nil,
                            pidUnderCursor: pid_t? = nil,         // nil: nothing is under the cursor
                            visibleSpaceIds: [UInt64] = [],       // CGSSpaceID === UInt64
@@ -33,13 +34,14 @@ enum WindowFilterResolver {
                            isUnderCursor: @autoclosure () -> Bool = false) -> Bool {
         !s.isPhantom &&
             // Pointing at an app is as explicit as focusing it, so it also overrides the Exceptions list (#5810).
+            // A pinned app is shown whatever the list says, including Finder's default "hide when no open window".
             !ExceptionMatcher.hidesWindow(s, app, exceptions: exceptions,
-                activeAppOverride: (onlyFrontmostApp && frontmostPid == app.pid) || (onlyAppUnderCursor && pidUnderCursor == app.pid)) &&
+                activeAppOverride: isPinned || (onlyFrontmostApp && frontmostPid == app.pid) || (onlyAppUnderCursor && pidUnderCursor == app.pid)) &&
             !(onlyFrontmostApp && !(frontmostPid == app.pid)) &&
             !(onlyAppUnderCursor && !(pidUnderCursor == app.pid)) &&
             !(excludeFrontmostApp && frontmostPid == app.pid) &&
             !(hideHidden && app.isHidden) &&
-            ((!hideWindowless && !onlyUnderCursor && s.isWindowlessApp) ||
+            (((!hideWindowless || isPinned) && !onlyUnderCursor && s.isWindowlessApp) ||
                 !s.isWindowlessApp &&
                 !(hideFullscreen && s.isFullscreen) &&
                 !(hideMinimized && s.isMinimized) &&

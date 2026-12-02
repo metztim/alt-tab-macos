@@ -75,6 +75,9 @@ Mirrors `WindowFilterResolverTests.swift` 1:1. Each test flips one knob from an 
 - **testDefaultsShowARealWindow** — a plain visible window with no filters shows.
 - **testPhantomIsHidden** — phantom → hidden.
 - **testHiddenByExceptionIsHidden** — a hide-exception match → hidden.
+- **testPinnedAppIgnoresHideWhenNoOpenWindowException**: windowless Finder is hidden by its default exception
+  unless pinned (`WindowOrderResolverSpecs`, "Pinned first").
+- **testPinnedWindowlessAppShowsWhenWindowlessAppsAreHidden**: the pin also beats `Show windowless apps: Hide`.
 
 ### B. App scope (`appsToShow`)
 - **testOnlyFrontmostAppHidesNonFrontmost** / **testOnlyFrontmostAppShowsFrontmost** — `.active` keeps only the frontmost app.

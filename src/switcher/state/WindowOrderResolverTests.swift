@@ -6,7 +6,7 @@ import XCTest
 /// in, `Bool` out.
 ///
 /// Groups: A search ranking · B show-at-the-end buckets · C recentlyFocused · D recentlyCreated ·
-/// E alphabetical · F space · G tiebreak/symmetry.
+/// E alphabetical · F space · G tiebreak/symmetry · H grouped by screen · J pinned first.
 final class WindowOrderResolverTests: XCTestCase {
 
     private func w(searchMatches: Bool = false, searchRelevance: Double = 0,
@@ -14,14 +14,14 @@ final class WindowOrderResolverTests: XCTestCase {
                    isOnAllSpaces: Bool = false, spaceIndexes: [Int] = [],
                    lastFocusOrder: Int = 0, creationOrder: Int = 0,
                    appName: String = "App", windowTitle: String = "Title",
-                   isOnPreferredScreen: Bool = true) -> OrderWindow {
+                   isOnPreferredScreen: Bool = true, isPinnedFirst: Bool = false) -> OrderWindow {
         let state = WindowState(id: "w", isPhantom: false, isWindowlessApp: isWindowlessApp,
                                 isFullscreen: false, isMinimized: isMinimized, isTabbed: false,
                                 isOnAllSpaces: isOnAllSpaces, spaceIds: [], spaceIndexes: spaceIndexes,
                                 lastFocusOrder: lastFocusOrder, creationOrder: creationOrder, title: windowTitle)
         let app = ApplicationState(pid: 0, bundleIdentifier: nil, localizedName: appName, isHidden: isHidden)
         return OrderWindow(state: state, app: app, searchMatches: searchMatches, searchRelevance: searchRelevance,
-                           isOnPreferredScreen: isOnPreferredScreen)
+                           isOnPreferredScreen: isOnPreferredScreen, isPinnedFirst: isPinnedFirst)
     }
 
     // MARK: - A. Search ranking
@@ -190,6 +190,59 @@ final class WindowOrderResolverTests: XCTestCase {
         let here = w(searchMatches: false, isOnPreferredScreen: true)
         let there = w(searchMatches: true, isOnPreferredScreen: false)
         XCTAssertTrue(WindowOrderResolver.isOrderedBefore(there, here, searchActive: true, groupByScreen: true))
+    }
+
+    // MARK: - J. Pinned first
+
+    func testPinnedSortsBeforeTheMostRecentWindow() {
+        let pinned = w(lastFocusOrder: 9, isPinnedFirst: true)
+        let recent = w(lastFocusOrder: 0)
+        XCTAssertTrue(WindowOrderResolver.isOrderedBefore(pinned, recent))
+        XCTAssertFalse(WindowOrderResolver.isOrderedBefore(recent, pinned))
+    }
+
+    func testPinnedSortsBeforeTheScreenGroup() {
+        let pinnedThere = w(lastFocusOrder: 9, isOnPreferredScreen: false, isPinnedFirst: true)
+        let here = w(lastFocusOrder: 0, isOnPreferredScreen: true)
+        XCTAssertTrue(WindowOrderResolver.isOrderedBefore(pinnedThere, here, groupByScreen: true))
+    }
+
+    func testPinnedWindowlessIsNotSentToTheEnd() {
+        let pinnedWindowless = w(isWindowlessApp: true, lastFocusOrder: 9, isPinnedFirst: true)
+        let real = w(lastFocusOrder: 0)
+        XCTAssertTrue(WindowOrderResolver.isOrderedBefore(pinnedWindowless, real, windowlessAtEnd: true))
+    }
+
+    func testPinnedWindowsKeepTheSortTypeAmongThemselves() {
+        let recent = w(lastFocusOrder: 1, isPinnedFirst: true)
+        let older = w(lastFocusOrder: 4, isPinnedFirst: true)
+        XCTAssertTrue(WindowOrderResolver.isOrderedBefore(recent, older))
+    }
+
+    func testPinnedGivesWayToSearch() {
+        let pinned = w(searchMatches: false, isPinnedFirst: true)
+        let match = w(searchMatches: true)
+        XCTAssertTrue(WindowOrderResolver.isOrderedBefore(match, pinned, searchActive: true))
+    }
+}
+
+/// Pins which app is pinned first: `PinnedAppResolver`.
+final class PinnedAppResolverTests: XCTestCase {
+    private func app(_ bundleIdentifier: String?) -> ApplicationState {
+        ApplicationState(pid: 0, bundleIdentifier: bundleIdentifier, localizedName: nil, isHidden: false)
+    }
+
+    func testFinderIsPinnedWhenAllAppsShow() {
+        XCTAssertTrue(PinnedAppResolver.isPinned(app("com.apple.finder"), showsAllApps: true))
+    }
+
+    func testFinderIsNotPinnedWhenTheShortcutShowsSomeApps() {
+        XCTAssertFalse(PinnedAppResolver.isPinned(app("com.apple.finder"), showsAllApps: false))
+    }
+
+    func testOtherAppsAreNotPinned() {
+        XCTAssertFalse(PinnedAppResolver.isPinned(app("com.anthropic.claudefordesktop"), showsAllApps: true))
+        XCTAssertFalse(PinnedAppResolver.isPinned(app(nil), showsAllApps: true))
     }
 }
 

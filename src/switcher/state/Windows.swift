@@ -180,6 +180,7 @@ class Windows {
             onlyNonVisibleSpaces: f.spacesToShow == .nonVisible,
             onlyPreferredScreen: f.screensToShow == .showingAltTab,
             separateTabs: f.groupTabs == .separateWindows,
+            isPinned: PinnedAppResolver.isPinned(window.application.state, showsAllApps: f.appsToShow == .all),
             frontmostPid: Applications.frontmostPid,
             pidUnderCursor: f.pidUnderCursor,
             visibleSpaceIds: Spaces.visibleSpaces,
@@ -287,7 +288,7 @@ class Windows {
             bestMatchOnSearchChange: shouldSelectBestMatchOnSearchChange,
             currentWindowIsDrawn: currentWindowIsDrawn(),
             removalFallback: session.removalFallback,
-            pickInFocusOrder: Preferences.groupByScreen(session.shortcutIndex)
+            pickInFocusOrder: (Preferences.groupByScreen(session.shortcutIndex) || pinsApps(session.shortcutIndex))
                 && Preferences.windowOrder(session.shortcutIndex) == .recentlyFocused)
     }
 
@@ -551,8 +552,9 @@ class Windows {
         let minimizedAtEnd = Preferences.showMinimizedWindows(shortcutIndex) == .showAtTheEnd
         let sortType = orderSortType(Preferences.windowOrder(shortcutIndex))
         let groupByScreen = !searchActive && Preferences.groupByScreen(shortcutIndex)
+        let pinFirst = !searchActive && pinsApps(shortcutIndex)
         // Precompute each window's ordering facts once (O(n) Search calls), then sort on the snapshots.
-        let facts = Dictionary(uniqueKeysWithValues: list.map { (ObjectIdentifier($0), orderWindow($0, query, searchActive, groupByScreen)) })
+        let facts = Dictionary(uniqueKeysWithValues: list.map { (ObjectIdentifier($0), orderWindow($0, query, searchActive, groupByScreen, pinFirst)) })
         for window in list {
             window.isInOtherScreenGroup = !facts[ObjectIdentifier(window)]!.isOnPreferredScreen
         }
@@ -588,18 +590,26 @@ class Windows {
         App.refreshOpenUiAfterExternalEvent([], immediately: true)
     }
 
-    private static func orderWindow(_ window: Window, _ query: String, _ searchActive: Bool, _ groupByScreen: Bool) -> OrderWindow {
-        OrderWindow(
+    private static func orderWindow(_ window: Window, _ query: String, _ searchActive: Bool, _ groupByScreen: Bool,
+                                    _ pinsApps: Bool) -> OrderWindow {
+        let isPinned = PinnedAppResolver.isPinned(window.application.state, showsAllApps: pinsApps)
+        return OrderWindow(
             state: window.state,
             app: window.application.state,
             searchMatches: searchActive ? Search.matches(window, query: query) : false,
             searchRelevance: searchActive ? Search.relevance(for: window, query: query) : 0,
-            isOnPreferredScreen: groupByScreen ? isInPreferredScreenGroup(window) : true)
+            isOnPreferredScreen: groupByScreen ? isPinned || isInPreferredScreenGroup(window) : true,
+            isPinnedFirst: isPinned)
     }
 
-    /// A windowless app has no screen, so it joins the other screens' group rather than splitting the current one.
+    /// A windowless app has no screen, so it stays with the current screen rather than hiding in the other
+    /// screens' stack, where it would sit under a "Laptop · 8 windows" title it has no window on.
     private static func isInPreferredScreenGroup(_ window: Window) -> Bool {
-        !window.isWindowlessApp && window.isOnScreen(NSScreen.preferred)
+        window.isWindowlessApp || window.isOnScreen(NSScreen.preferred)
+    }
+
+    private static func pinsApps(_ shortcutIndex: Int) -> Bool {
+        Preferences.appsToShow[shortcutIndex] == .all
     }
 
     private static func orderSortType(_ p: WindowOrderPreference) -> OrderSortType {

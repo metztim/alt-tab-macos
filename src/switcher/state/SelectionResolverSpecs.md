@@ -223,7 +223,8 @@ tab-switch interval where attention still names the outgoing background tab.
 Grouping draws the screen showing AltTab's windows first, so with `Window order: Recently focused` the list
 no longer runs in focus order and "the second tile" stops meaning "the window you were on before". With
 `pickInFocusOrder` the default pick is decided over the list re-read in focus order (ties by position), then
-mapped back to its drawn index; every other rule (newcomers, the current window filtered out, the two
+mapped back to its drawn index. A pinned app leading the list (`WindowOrderResolverSpecs`, "Pinned first")
+sets the same flag, for the same reason, whether or not the screens are grouped. Every other rule (newcomers, the current window filtered out, the two
 minimized windows edge case) applies unchanged to that re-read list. Other window orders already use the
 last-focused rule.
 - **testGroupedPickLandsOnThePreviousWindowInTheOtherGroup** — the previous window sits after the divider.

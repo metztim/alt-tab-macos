@@ -21,6 +21,19 @@ struct OrderWindow: Equatable {
     let searchRelevance: Double   // Search.relevance
     /// `Window.isOnScreen(NSScreen.preferred)`; only computed (and only read) when grouping by screen.
     var isOnPreferredScreen = true
+    /// `PinnedAppResolver.isPinned`, and no search is active.
+    var isPinnedFirst = false
+}
+
+/// Finder always leads the switcher of a shortcut that shows all apps, even with no window open: the
+/// fork's owner wants the file manager one keystroke away from anywhere. Shortcuts scoped to some apps
+/// (active app, under the cursor) keep their own meaning and pin nothing.
+enum PinnedAppResolver {
+    static let bundleIdentifier = "com.apple.finder"
+
+    static func isPinned(_ app: ApplicationState, showsAllApps: Bool) -> Bool {
+        showsAllApps && app.bundleIdentifier == bundleIdentifier
+    }
 }
 
 struct ApplicationRepresentativeCandidate: Equatable {
@@ -91,6 +104,7 @@ enum WindowOrderResolver {
             if a.searchRelevance != b.searchRelevance { return a.searchRelevance > b.searchRelevance }
             return a.state.lastFocusOrder < b.state.lastFocusOrder
         }
+        if a.isPinnedFirst != b.isPinnedFirst { return a.isPinnedFirst }
         // the screen showing AltTab is the outermost group, so each "show at the end" bucket sinks within its group
         if groupByScreen && a.isOnPreferredScreen != b.isOnPreferredScreen { return a.isOnPreferredScreen }
         // separate buckets for these window types (pushed to the end)

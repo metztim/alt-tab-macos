@@ -15,16 +15,19 @@ snapshotted once).
 
 Decision order:
 1. **Search active** → matched windows first; then higher relevance; then `lastFocusOrder`.
-2. **Screen group** (`groupByScreen`, from `Screens to show: All screens, this screen first` with more than
+2. **Pinned first** (`isPinnedFirst`, from `PinnedAppResolver`) → Finder's tiles before every other tile,
+   whatever the screen group, the show-at-the-end buckets or the sort type say.
+3. **Screen group** (`groupByScreen`, from `Screens to show: All screens, this screen first` with more than
    one screen) → windows on the screen showing AltTab (`isOnPreferredScreen`) before every other window.
-   Windowless apps have no screen and join the other group.
-3. **Show-at-the-end buckets** → windows whose type is set to "show at the end" (windowless / hidden /
+   Windowless apps have no screen and stay in the current screen's group, so they are never folded into
+   the other screens' stack.
+4. **Show-at-the-end buckets** → windows whose type is set to "show at the end" (windowless / hidden /
    minimized) sink below the rest.
-4. **Sort type** → `recentlyFocused` (lowest `lastFocusOrder`), `recentlyCreated` (highest
+5. **Sort type** → `recentlyFocused` (lowest `lastFocusOrder`), `recentlyCreated` (highest
    `creationOrder`), `alphabetical` (app name, then title; `localizedStandardCompare`), or `space`
    (all-spaces windows first, then lowest space index, then windows with no space index, then
    alphabetical).
-5. **Tiebreak** → `lastFocusOrder` (for the alphabetical/space paths).
+6. **Tiebreak** → `lastFocusOrder` (for the alphabetical/space paths).
 
 ## Behavior & edge cases
 
@@ -94,6 +97,30 @@ Mirrors `WindowOrderResolverTests.swift` 1:1.
 - **testGroupByScreenSinksBucketsWithinTheirGroup** — a minimized window on the screen showing AltTab stays
   ahead of the other screens' windows with `minimizedAtEnd`.
 - **testGroupByScreenGivesWayToSearch** — a match on another screen sorts before a non-match on this one.
+
+## Pinned first (`PinnedAppResolver`)
+
+Finder always leads the switcher of a shortcut whose `Apps to show` is `All apps`, so the file manager is one
+keystroke away even when no Finder window is open. The shell (`Windows`) applies it in three places:
+
+- **Shown** → a pinned app passes the Exceptions list (Finder's default rule hides it when it has no open
+  window) and `Show windowless apps: Hide`; see `WindowFilterResolverSpecs`.
+- **Ordered** → its tiles sort first, and it counts as on the current screen, so it is never folded into the
+  other screens' stack. With one window per app this is one tile; with all windows, every Finder window leads.
+- **Default pick** → the drawn list no longer starts with the window you are on, so with `Recently focused`
+  the default pick is decided over the list re-read in focus order (`SelectionResolverSpecs`, section H).
+
+Search turns the pin off, so the best match stays first. Shortcuts scoped to some apps (active app, non-active
+apps, under the cursor) pin nothing.
+
+### J. Pinned first (`WindowOrderResolverTests`, `PinnedAppResolverTests`)
+- **testPinnedSortsBeforeTheMostRecentWindow**: a pinned tile used long ago leads the most recent window.
+- **testPinnedSortsBeforeTheScreenGroup**: a pinned tile on another screen leads the current screen's windows.
+- **testPinnedWindowlessIsNotSentToTheEnd**: the pin beats `windowlessAtEnd`.
+- **testPinnedWindowsKeepTheSortTypeAmongThemselves**: two Finder windows keep focus order between them.
+- **testPinnedGivesWayToSearch**: a match sorts before the pinned tile.
+- **testFinderIsPinnedWhenAllAppsShow** / **testFinderIsNotPinnedWhenTheShortcutShowsSomeApps** /
+  **testOtherAppsAreNotPinned**: only Finder, only for `All apps`.
 
 ## Folding the other screens (`ScreenFoldResolver`)
 

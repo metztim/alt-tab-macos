@@ -40,6 +40,20 @@ final class WindowFilterResolverTests: XCTestCase {
                                                       exceptions: [except], isOnPreferredScreen: true))
     }
 
+    func testPinnedAppIgnoresHideWhenNoOpenWindowException() {
+        let except = ExceptionEntry(bundleIdentifier: "com.apple.finder", hide: .whenNoOpenWindow, ignore: .none)
+        let finder = appState(bundleIdentifier: "com.apple.finder")
+        XCTAssertFalse(WindowFilterResolver.shouldShow(ws(isWindowlessApp: true), finder,
+                                                       exceptions: [except], isOnPreferredScreen: true))
+        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(isWindowlessApp: true), finder, isPinned: true,
+                                                      exceptions: [except], isOnPreferredScreen: true))
+    }
+
+    func testPinnedWindowlessAppShowsWhenWindowlessAppsAreHidden() {
+        XCTAssertTrue(WindowFilterResolver.shouldShow(ws(isWindowlessApp: true), appState(), hideWindowless: true,
+                                                      isPinned: true, isOnPreferredScreen: true))
+    }
+
     // MARK: - B. App scope (appsToShow)
 
     func testOnlyFrontmostAppHidesNonFrontmost() {

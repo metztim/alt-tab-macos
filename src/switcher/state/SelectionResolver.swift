@@ -52,9 +52,9 @@ struct SelectionInputs: Equatable {
     /// Defaults to `true`: the ordinary case, and what every scenario written before #5941 assumes.
     var currentWindowIsDrawn = true
     var removalFallback: SelectionRemovalFallback? = nil
-    /// True when the drawn order is recently-focused but grouped by screen, so the list no longer runs in
-    /// focus order: the default pick is then decided over the list re-read in focus order, keeping "the
-    /// window you were on before" even when it sits in the other screen's group.
+    /// True when the drawn order is recently-focused but grouped by screen or led by a pinned app, so the list
+    /// no longer runs in focus order: the default pick is then decided over the list re-read in focus order,
+    /// keeping "the window you were on before" even when it sits in the other screen's group or behind the pin.
     var pickInFocusOrder = false
 }
 
